@@ -83,6 +83,40 @@ In **Build → Endpoint**:
 
 The app accepts `POST /alexa` only. Other methods return `405`.
 
+### If the console refuses to save the endpoint
+
+Some console sessions reject a correct endpoint with:
+
+```
+SkillManifestError: $.manifest.apis.custom has missing required property: "endpoint"
+```
+
+That is a console form-state bug: the request carries an `apis.custom` object with
+no endpoint inside it, so the URL itself is irrelevant. Try a hard refresh and
+the *trusted certificate authority* option first. If it persists, write the same
+manifest through the Skill Management API, which keeps the skill ID and model:
+
+```bash
+# 1. Create a Login with Amazon security profile, add the return URL
+#    https://s3.amazonaws.com/ask-cli/response_parser.html, and copy its
+#    Client ID / Client Secret.
+.venv/bin/python scripts/set_alexa_endpoint.py authorize-url \
+  --client-id <client-id>
+# 2. Open the printed URL, approve, copy the "code" value.
+.venv/bin/python scripts/set_alexa_endpoint.py authorize \
+  --client-id <client-id> --client-secret <client-secret> --code <code>
+
+# 3. Write the endpoint and confirm it stuck.
+.venv/bin/python scripts/set_alexa_endpoint.py show
+.venv/bin/python scripts/set_alexa_endpoint.py set \
+  --uri https://piano.example.com/alexa --certificate Trusted
+```
+
+Credentials land in `.secrets/alexa-smapi.json` (mode `0600`, git-ignored). The
+script prints the endpoint before and after and fails if the API did not keep
+the change. Use `--certificate Wildcard` instead of `Trusted` only if the
+console also demands the wildcard type.
+
 ## 3. Add the interaction model
 
 In **Build → JSON Editor**, replace the contents with the model below (keep the

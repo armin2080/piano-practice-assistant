@@ -232,3 +232,6 @@ data/*
 *.sqlite3
 backups/*
 !backups/.gitkeep
+
+# Alexa Skill Management API credentials (local only)
+.secrets/
