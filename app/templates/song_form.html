@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}{{ "Edit piece" if mode == "edit" else "Add piece" }}{% endblock %}
+
+{% block content %}
+<section class="narrow">
+  <div class="hero compact">
+    <div>
+      <h1>{{ "Edit piece" if mode == "edit" else "Add a piece" }}</h1>
+      {% if mode == "edit" %}
+        <p class="muted">Changes do not affect play history or rotation status.</p>
+      {% else %}
+        <p class="muted">A new piece joins the current rotation as pending.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
+
+  <form class="panel form" method="post" action="{{ '/manage/songs/' ~ song.id if mode == 'edit' else '/manage/songs' }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+    <label for="title">Title <span class="required">*</span></label>
+    <input id="title" name="title" type="text" maxlength="500" required value="{{ form.title }}" autofocus>
+
+    <label for="composer">Composer <span class="muted">(optional)</span></label>
+    <input id="composer" name="composer" type="text" maxlength="500" value="{{ form.composer }}">
+
+    <label for="notes">Notes <span class="muted">(optional)</span></label>
+    <textarea id="notes" name="notes" rows="6" maxlength="20000">{{ form.notes }}</textarea>
+
+    <div class="form-actions">
+      <button class="button primary" type="submit">{{ "Save changes" if mode == "edit" else "Add piece" }}</button>
+      <a class="button" href="{{ '/manage/songs/' ~ song.id if mode == 'edit' else '/manage' }}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

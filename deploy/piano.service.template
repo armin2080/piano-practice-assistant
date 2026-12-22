@@ -1,0 +1,31 @@
+[Unit]
+Description=Piano Practice Assistant (FastAPI, Alexa/API)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=@RUN_USER@
+Group=@RUN_USER@
+WorkingDirectory=@PROJECT_DIR@
+EnvironmentFile=@PROJECT_DIR@/.env
+# The web/API process has no use for these credentials.
+UnsetEnvironment=TELEGRAM_BOT_TOKEN TELEGRAM_ALLOWED_CHAT_IDS CLOUDFLARE_TUNNEL_TOKEN
+ExecStart=@PROJECT_DIR@/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port @APP_PORT@ --proxy-headers --forwarded-allow-ips=127.0.0.1 --workers 1 --no-access-log
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=@PROJECT_DIR@/data @PROJECT_DIR@/backups
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

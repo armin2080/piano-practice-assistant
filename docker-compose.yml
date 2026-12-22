@@ -1,0 +1,92 @@
+name: piano-practice-assistant
+
+services:
+  piano:
+    build: .
+    image: piano-practice-assistant:latest
+    container_name: piano-practice-assistant
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # Keep the database inside the persistent volume regardless of .env.
+      DATABASE_URL: sqlite:////app/data/piano.db
+      # The app has no use for the tunnel or Telegram credentials.
+      CLOUDFLARE_TUNNEL_TOKEN: ""
+      TELEGRAM_BOT_TOKEN: ""
+      TELEGRAM_ALLOWED_CHAT_IDS: ""
+    volumes:
+      - piano_data:/app/data
+      - piano_backups:/app/backups
+    # Bind only to the loopback interface. Cloudflare Tunnel (or a local
+    # reverse proxy) is the only intended path from the internet.
+    ports:
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; r=urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3); sys.exit(0 if r.status == 200 else 1)"
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Optional: run the Telegram bot in long-polling mode against the same
+  # database volume. Enable with: docker compose --profile telegram up -d
+  # Requires TELEGRAM_BOT_TOKEN and TELEGRAM_ALLOWED_CHAT_IDS in .env.
+  telegram:
+    build: .
+    image: piano-practice-assistant:latest
+    container_name: piano-practice-assistant-telegram
+    restart: on-failure
+    profiles: ["telegram"]
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: sqlite:////app/data/piano.db
+    command: ["python", "-m", "app.telegram"]
+    volumes:
+      - piano_data:/app/data
+    depends_on:
+      piano:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Optional: run Cloudflare Tunnel in the same Compose network.
+  # Enable with: docker compose --profile tunnel up -d
+  # In the Cloudflare dashboard, route the public hostname to
+  # http://piano:8000. See docs/deployment.md.
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      piano:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  piano_data:
+  piano_backups:

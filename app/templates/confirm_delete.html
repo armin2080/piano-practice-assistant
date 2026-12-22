@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Delete {{ song.title }}{% endblock %}
+
+{% block content %}
+<section class="narrow">
+  <div class="panel danger-panel">
+    <h1>Delete “{{ song.title }}”?</h1>
+    <p>This permanently deletes the piece and all of its play history. Archiving is usually safer and keeps history intact.</p>
+    <form method="post" action="/manage/songs/{{ song.id }}/delete" class="form-actions">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="button danger" type="submit">Yes, delete permanently</button>
+      <a class="button" href="/manage/songs/{{ song.id }}">Cancel</a>
+    </form>
+  </div>
+</section>
+{% endblock %}

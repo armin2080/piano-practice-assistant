@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Piano Practice{% endblock %} · Piano Practice Assistant</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/manage">Piano Practice</a>
+      <nav class="nav" aria-label="Main navigation">
+        <a href="/manage" class="{% if active_nav == 'repertoire' %}active{% endif %}">Repertoire</a>
+        <a href="/manage/songs/new" class="{% if active_nav == 'add' %}active{% endif %}">Add piece</a>
+        <a href="/health">Health</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    {% if message %}
+      <div class="flash" role="status">{{ message }}</div>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">Personal repertoire manager · Alexa says “open piano practice”</div>
+  </footer>
+</body>
+</html>

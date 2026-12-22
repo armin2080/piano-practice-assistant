@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{{ status }}{% endblock %}
+
+{% block content %}
+<section class="narrow">
+  <div class="panel">
+    <h1>{{ status }}</h1>
+    <p>{{ detail }}</p>
+    <p><a class="button" href="/manage">Back to repertoire</a></p>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+{% block title %}Repertoire{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <div>
+    <h1>Your repertoire</h1>
+    <p class="muted">Balanced rotation: every active piece gets played before the cycle repeats.</p>
+  </div>
+  <a class="button primary" href="/manage/songs/new">Add a piece</a>
+</section>
+
+<section class="stat-grid" aria-label="Statistics">
+  <div class="stat"><span class="stat-value">{{ stats.active_songs }}</span><span class="stat-label">Active pieces</span></div>
+  <div class="stat"><span class="stat-value">{{ stats.archived_songs }}</span><span class="stat-label">Archived</span></div>
+  <div class="stat"><span class="stat-value">{{ stats.total_plays }}</span><span class="stat-label">Total plays</span></div>
+  <div class="stat"><span class="stat-value">{{ stats.plays_last_7_days }}</span><span class="stat-label">Plays, last 7 days</span></div>
+</section>
+
+{% if stats.current_cycle %}
+  <section class="panel cycle-panel">
+    <div class="panel-heading">
+      <h2>Rotation cycle {{ stats.current_cycle.number }}</h2>
+      <span class="muted">{{ stats.current_cycle.completed }} of {{ stats.current_cycle.total }} completed</span>
+    </div>
+    {% set cycle_total = stats.current_cycle.total or 1 %}
+    <progress class="progress" value="{{ stats.current_cycle.completed }}" max="{{ cycle_total }}"
+      aria-label="Rotation progress: {{ stats.current_cycle.completed }} of {{ stats.current_cycle.total }} completed">
+      {{ stats.current_cycle.completed }} of {{ stats.current_cycle.total }}
+    </progress>
+    {% if stats.current_recommendation %}
+      <p class="current">Alexa is currently suggesting
+        <strong><a href="/manage/songs/{{ stats.current_recommendation.id }}">{{ stats.current_recommendation.title }}</a>{% if stats.current_recommendation.composer %} by {{ stats.current_recommendation.composer }}{% endif %}</strong>.
+      </p>
+      <div class="button-row current-actions">
+        <form method="post" action="/manage/recommendations/complete" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="expected_song_id" value="{{ stats.current_recommendation.id }}">
+          <button class="button primary small" type="submit">Mark played</button>
+        </form>
+        <form method="post" action="/manage/recommendations/skip" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="expected_song_id" value="{{ stats.current_recommendation.id }}">
+          <button class="button small" type="submit">Skip this piece</button>
+        </form>
+      </div>
+    {% else %}
+      <p class="muted">No piece is currently recommended.</p>
+      <form method="post" action="/manage/recommendations/next" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="button primary small" type="submit">Get a suggestion</button>
+      </form>
+    {% endif %}
+  </section>
+{% else %}
+  <section class="panel">
+    <p class="muted">No rotation has started yet. Add active pieces, then get a suggestion.</p>
+    <form method="post" action="/manage/recommendations/next" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="button primary small" type="submit">Get a suggestion</button>
+    </form>
+  </section>
+{% endif %}
+
+<section class="panel">
+  <div class="panel-heading">
+    <h2>Active pieces</h2>
+    <a class="button small" href="/manage/songs/new">Add</a>
+  </div>
+  {% if active_songs %}
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Title</th>
+            <th>Composer</th>
+            <th>Plays</th>
+            <th>Last played (UTC)</th>
+            <th class="actions-col">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for song in active_songs %}
+            <tr>
+              <td><a href="/manage/songs/{{ song.id }}">{{ song.title }}</a>{% if stats.current_recommendation and stats.current_recommendation.id == song.id %} <span class="badge">current</span>{% endif %}</td>
+              <td>{{ song.composer or '—' }}</td>
+              <td>{{ song.total_plays }}</td>
+              <td>{{ song.last_played_at.strftime('%Y-%m-%d %H:%M') if song.last_played_at else 'Never' }}</td>
+              <td class="actions">
+                <a class="button tiny" href="/manage/songs/{{ song.id }}/edit">Edit</a>
+                <form method="post" action="/manage/songs/{{ song.id }}/archive" class="inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <button class="button tiny" type="submit">Archive</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="empty">No active pieces yet. <a href="/manage/songs/new">Add your first piece</a>.</p>
+  {% endif %}
+</section>
+
+{% if archived_songs %}
+<section class="panel">
+  <div class="panel-heading">
+    <h2>Archived pieces</h2>
+    <span class="muted">History is preserved.</span>
+  </div>
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>Title</th>
+          <th>Composer</th>
+          <th>Plays</th>
+          <th>Archived (UTC)</th>
+          <th class="actions-col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for song in archived_songs %}
+          <tr>
+            <td><a href="/manage/songs/{{ song.id }}">{{ song.title }}</a></td>
+            <td>{{ song.composer or '—' }}</td>
+            <td>{{ song.total_plays }}</td>
+            <td>{{ song.archived_at.strftime('%Y-%m-%d') if song.archived_at else '—' }}</td>
+            <td class="actions">
+              <form method="post" action="/manage/songs/{{ song.id }}/restore" class="inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button class="button tiny" type="submit">Restore</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

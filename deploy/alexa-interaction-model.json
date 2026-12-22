@@ -1,0 +1,76 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "piano practice",
+      "intents": [
+        {
+          "name": "AMAZON.CancelIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NavigateHomeIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
+        },
+        {
+          "name": "GetRecommendationIntent",
+          "slots": [],
+          "samples": [
+            "what should I practice",
+            "what should I practise",
+            "what should I play",
+            "what should I practice next",
+            "what piece should I practice",
+            "what piece should I play",
+            "give me a recommendation",
+            "recommend a piece",
+            "what is next",
+            "what's next"
+          ]
+        },
+        {
+          "name": "CompleteSongIntent",
+          "slots": [],
+          "samples": [
+            "I played it",
+            "I've played it",
+            "I finished it",
+            "I practiced it",
+            "I practised it",
+            "done",
+            "finished",
+            "mark it as played",
+            "record that I played it",
+            "record it"
+          ]
+        },
+        {
+          "name": "SkipSongIntent",
+          "slots": [],
+          "samples": [
+            "skip",
+            "skip this song",
+            "skip this piece",
+            "skip it",
+            "next song",
+            "next piece",
+            "give me another one",
+            "not this one"
+          ]
+        }
+      ],
+      "types": []
+    }
+  }
+}
