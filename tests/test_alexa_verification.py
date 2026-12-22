@@ -256,3 +256,11 @@ def test_skill_id_validation():
     inconsistent = alexa_event("LaunchRequest")
     inconsistent["session"]["application"]["applicationId"] = "amzn1.ask.skill.other"
     assert is_valid_skill_id(inconsistent, TEST_SKILL_ID) is False
+
+
+def test_skill_id_validation_accepts_a_list_of_ids():
+    event = alexa_event("LaunchRequest")
+    allowed = ("amzn1.ask.skill.other", TEST_SKILL_ID)
+    assert is_valid_skill_id(event, allowed) is True
+    assert is_valid_skill_id(event, ("amzn1.ask.skill.other",)) is False
+    assert is_valid_skill_id(event, ()) is False

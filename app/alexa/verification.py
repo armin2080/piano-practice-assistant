@@ -21,7 +21,7 @@ import logging
 import threading
 import time
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -241,19 +241,25 @@ def _trusted_roots() -> tuple[x509.Certificate, ...]:
             return tuple(x509.load_pem_x509_certificates(trust_file.read()))
 
 
-def is_valid_skill_id(event: dict[str, Any], expected: str) -> bool:
+def is_valid_skill_id(event: dict[str, Any], expected: str | Iterable[str]) -> bool:
     """Constant-time skill/application ID comparison.
 
     The context application ID is required. The session application ID is also
     checked when present, so a request signed for another skill cannot be
     replayed even if one of the two locations is inconsistent.
+
+    ``expected`` may be a single ID or several (for example a development and a
+    published skill); the request must match one of them.
     """
 
     import secrets
 
+    allowed = (expected,) if isinstance(expected, str) else tuple(expected)
+
     def matches(value: Any) -> bool:
-        return isinstance(value, str) and secrets.compare_digest(
-            value.encode("utf-8"), expected.encode("utf-8")
+        return isinstance(value, str) and any(
+            secrets.compare_digest(value.encode("utf-8"), candidate.encode("utf-8"))
+            for candidate in allowed
         )
 
     session = event.get("session")

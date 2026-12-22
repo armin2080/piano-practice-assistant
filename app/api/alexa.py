@@ -51,7 +51,7 @@ async def alexa_endpoint(
     if not isinstance(event, dict):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Malformed request")
 
-    if not is_valid_skill_id(event, settings.alexa_skill_id):
+    if not is_valid_skill_id(event, settings.alexa_skill_ids):
         logger.warning("Rejected Alexa request with a mismatched application ID")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

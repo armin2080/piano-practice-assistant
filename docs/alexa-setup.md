@@ -64,7 +64,9 @@ response time. It exits non-zero until the endpoint is ready.
 3. Enter a name, for example **Piano Practice**.
 4. Choose **Custom** as the model, then **Provision your own**.
 5. Choose **Start from scratch**.
-6. Select **English (UK)** (or your preferred locale) and create the skill.
+6. Select **English (US)** — or exactly the locale your test device reports in the
+   request `locale` field. A mismatch between the skill locale and the device
+   locale makes the skill unreachable in the simulator.
 
 ## 2. Set the endpoint
 
@@ -74,10 +76,18 @@ In **Build → Endpoint**:
 - **Default Region:** `https://<your-hostname>/alexa`
   (for example `https://piano.example.com/alexa`)
 - **SSL certificate type:** choose **“My development endpoint is a sub-domain of
-  a domain that has a valid wildcard certificate”** — Cloudflare's Universal SSL
-  certificate is `*.example.com`. If the console instead offers a "trusted
-  certificate authority" option, that also works. Do not choose a self-signed
-  development certificate.
+  a domain that has a valid wildcard certificate”**. Cloudflare's Universal SSL
+  certificate is `*.example.com`, so this is the correct choice for any
+  Cloudflare-fronted hostname. Do not choose a self-signed development
+  certificate.
+
+  **Do not choose “trusted certificate authority” here.** It looks correct — the
+  chain is genuine and every other client validates it — but Alexa then answers
+  *“I am unable to reach the requested skill”* and **never opens a connection to
+  the endpoint**. There is nothing in the access log, nothing in `journalctl`,
+  no TLS attempt to observe. The failure returns in well under 100 ms. If you
+  see that symptom, check this setting before anything else; the endpoint URL is
+  almost certainly fine.
 - Leave account linking disabled.
 - Save the endpoint.
 
@@ -97,25 +107,39 @@ the *trusted certificate authority* option first. If it persists, write the same
 manifest through the Skill Management API, which keeps the skill ID and model:
 
 ```bash
-# 1. Create a Login with Amazon security profile, add the return URL
-#    https://s3.amazonaws.com/ask-cli/response_parser.html, and copy its
-#    Client ID / Client Secret.
+# 1. Create a Login with Amazon security profile at
+#    https://developer.amazon.com/loginwithamazon/console/site/lwa/overview.html
+#    In Web Settings add a return URL you can read, e.g. your own page.
+#    NOTE: the ask-cli default,
+#    https://s3.amazonaws.com/ask-cli/response_parser.html, now returns
+#    "AccessDenied" (403) — it no longer works. Use any https URL whose query
+#    string you can inspect; a webhook endpoint is convenient because the
+#    authorization code arrives as a GET parameter.
 .venv/bin/python scripts/set_alexa_endpoint.py authorize-url \
-  --client-id <client-id>
-# 2. Open the printed URL, approve, copy the "code" value.
+  --client-id <client-id> --return-url https://example.com/callback
+# 2. Open the printed URL, approve, and copy the "code" query parameter.
 .venv/bin/python scripts/set_alexa_endpoint.py authorize \
-  --client-id <client-id> --client-secret <client-secret> --code <code>
+  --client-id <client-id> --client-secret <client-secret> \
+  --code <code> --return-url https://example.com/callback
 
 # 3. Write the endpoint and confirm it stuck.
 .venv/bin/python scripts/set_alexa_endpoint.py show
 .venv/bin/python scripts/set_alexa_endpoint.py set \
-  --uri https://piano.example.com/alexa --certificate Trusted
+  --uri https://piano.example.com/alexa --certificate Wildcard --locale en-US
 ```
 
-Credentials land in `.secrets/alexa-smapi.json` (mode `0600`, git-ignored). The
-script prints the endpoint before and after and fails if the API did not keep
-the change. Use `--certificate Wildcard` instead of `Trusted` only if the
-console also demands the wildcard type.
+Credentials land in `.secrets/alexa-smapi.json` (mode `0600`, git-ignored).
+
+Notes on the script:
+
+- SMAPI exposes the manifest at `.../manifest` (**singular**). A plural
+  `manifests` returns an HTML 404 that reads like a missing skill.
+- A successful write answers `202 Accepted`; the change is applied a moment
+  later, so the script polls until the manifest reflects it.
+- `set` also repairs `apis.custom.locales`. It must contain the locale the
+  device reports (e.g. `{"en-US": {}}`), otherwise Alexa cannot dispatch
+  requests to it.
+- Pass `--skill-id` when the account owns more than one skill.
 
 ## 3. Add the interaction model
 
@@ -284,19 +308,21 @@ container.
 
 | Symptom | Likely cause |
 | --- | --- |
-| Skill says “There was a problem with the requested skill's response” | Endpoint unreachable, TLS error, `500`, or timeout. Check `journalctl -u piano.service -n 50` and `/health`. |
+| “I am unable to reach the requested skill”, **and no `POST /alexa` in `journalctl`** | The request never left Amazon. In order of likelihood: (1) endpoint certificate type is **trusted CA** while the edge serves a **wildcard** certificate — set it to wildcard; (2) `apis.custom.locales` does not contain the device locale; (3) the endpoint was never actually saved. Do not chase DNS, TLS, Cloudflare or the app: a request that never arrives cannot be caused by any of them. |
+| “There was a problem with the requested skill's response” | The endpoint **was** reached and the answer was unusable — usually our `500` or a malformed response envelope. This is progress, not a connectivity problem. |
+| `500` with `AskSdkException: Skill ID Verification failed!!` | `ALEXA_SKILL_ID` lists more than one skill; the ASK SDK enforces a single ID and rejects the others. Only set the SDK's `skill_id` when exactly one ID is configured. |
 | Endpoint returns `401` | Missing/invalid Alexa headers, stale timestamp, untrusted cert chain, or wrong `ALEXA_SKILL_ID`. |
 | Endpoint returns `400` | Malformed JSON or an unexpected envelope shape. |
 | Alexa says the repertoire is empty | No active pieces. Add one at `/manage` and retry. |
 | Wrong skill receives requests | The console skill ID differs from `ALEXA_SKILL_ID`. |
 | `403 Invalid host header` | `ALLOWED_HOSTS` does not include the public hostname. |
-| `403`/`503` with an HTML body instead of our JSON | Cloudflare challenged the request (Bot Fight Mode, WAF, or Under Attack Mode). Bypass `/alexa`; Alexa cannot solve a challenge. |
+| `403`/`503` with an HTML body instead of our JSON | Cloudflare challenged the request (Bot Fight Mode, WAF, or Under Attack Mode). Bypass `/alexa`; Alexa cannot solve a challenge. `error code: 1010` in a `text/plain` body is Browser Integrity Check, which only matches known-bot user agents — it is worth fixing, but it is not the cause of a skill that has never once reached the endpoint. |
 | Cloudflare shows the request but the app logs nothing | The tunnel route points at the wrong port or the app is stopped. |
 | Works in the simulator but not on a device | The device is signed into a different Amazon account, or the skill is not enabled in development for that account. |
 | Certificate verification fails only on the server | The server cannot reach `s3.amazonaws.com`, or its clock is badly skewed. |
 
-After changing the endpoint or model, rebuild the model and retest. Skill
-changes can take a short time to propagate.
+After changing the endpoint, allow a short propagation delay and retest. Rebuild
+the model only after changing the interaction model.
 
 ## 7. Before claiming device support
 

@@ -45,6 +45,7 @@ import argparse
 import json
 import os
 import sys
+import time
 import urllib.parse
 from pathlib import Path
 from typing import Any
@@ -124,7 +125,9 @@ class ManifestClient:
         self._client.close()
 
     def _url(self) -> str:
-        return f"/skills/{self.skill_id}/stages/{self.stage}/manifests"
+        # SMAPI uses the singular "manifest" here; "manifests" returns a 404
+        # HTML page that looks like a missing skill.
+        return f"/skills/{self.skill_id}/stages/{self.stage}/manifest"
 
     def fetch(self) -> tuple[dict[str, Any], str]:
         response = self._client.get(self._url())
@@ -146,7 +149,7 @@ class ManifestClient:
         for payload in ({"manifest": manifest}, manifest):
             headers = {"If-Match": etag} if etag else {}
             response = self._client.put(self._url(), json=payload, headers=headers)
-            if response.status_code in (200, 204):
+            if response.status_code in (200, 202, 204):
                 body = response.json() if response.content else {}
                 return body.get("manifest", body)
             if response.status_code not in (400, 422):
@@ -160,9 +163,10 @@ def describe(manifest: dict[str, Any]) -> str:
     endpoint = custom.get("endpoint") or {}
     uri = endpoint.get("uri")
     cert = endpoint.get("sslCertificateType")
-    if not uri:
-        return "apis.custom.endpoint is missing"
-    return f"apis.custom.endpoint = {uri} (certificate: {cert})"
+    locales = sorted((custom.get("locales") or {}).keys())
+    endpoint_text = f"endpoint = {uri} (certificate: {cert})" if uri else "endpoint is missing"
+    locale_text = f"locales = {locales}" if locales else "locales = NONE (dispatch will fail)"
+    return f"apis.custom: {endpoint_text}; {locale_text}"
 
 
 def cmd_authorize_url(args: argparse.Namespace) -> int:
@@ -239,15 +243,33 @@ def cmd_set(args: argparse.Namespace) -> int:
         print("before:", describe(manifest))
         custom = manifest.setdefault("apis", {}).setdefault("custom", {})
         custom["endpoint"] = {"uri": args.uri, "sslCertificateType": args.certificate}
+        custom.setdefault("interfaces", [])
+        # A custom skill with an empty locale map has no locale to dispatch to,
+        # so Alexa answers "I am unable to reach the requested skill" without
+        # ever opening a connection.
+        custom.setdefault("locales", {}).setdefault(args.locale, {})
         manifest["apis"]["custom"] = custom
         client.update(manifest, etag)
-        fresh, _ = client.fetch()
+        # A 202 from SMAPI means "accepted, still applying", so poll until the
+        # manifest actually reflects the write instead of trusting one read.
+        fresh = manifest
+        for _ in range(12):
+            time.sleep(1.5)
+            fresh, _ = client.fetch()
+            fresh_custom = fresh.get("apis", {}).get("custom", {}) or {}
+            if (fresh_custom.get("endpoint") or {}).get("uri") == args.uri and args.locale in (
+                fresh_custom.get("locales") or {}
+            ):
+                break
     finally:
         client.close()
     print("after: ", describe(fresh))
-    endpoint = (fresh.get("apis", {}).get("custom", {}) or {}).get("endpoint", {})
+    custom = fresh.get("apis", {}).get("custom", {}) or {}
+    endpoint = custom.get("endpoint", {})
     if endpoint.get("uri") != args.uri:
         die("the manifest did not keep the endpoint; check the console for a pending change")
+    if args.locale not in (custom.get("locales") or {}):
+        die(f"the manifest did not keep the {args.locale} locale; dispatch will still fail")
     print("done. Rebuild the model only if the console reports it as stale.")
     return 0
 
@@ -279,6 +301,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("set", help="set the custom skill HTTPS endpoint")
     p.add_argument("--uri", required=True)
     p.add_argument("--certificate", default="Trusted", choices=CERTIFICATES)
+    p.add_argument("--locale", default="en-US", help="locale to declare in apis.custom.locales")
     p.add_argument("--skill-id", default=DEFAULT_SKILL_ID)
     p.add_argument("--stage", default="development")
     p.set_defaults(func=cmd_set)

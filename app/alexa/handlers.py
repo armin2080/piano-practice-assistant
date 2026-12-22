@@ -257,7 +257,12 @@ def build_skill(settings: Any) -> Any:
     from ask_sdk_core.skill_builder import SkillBuilder
 
     builder = SkillBuilder()
-    builder.skill_id = settings.alexa_skill_id
+    skill_ids = getattr(settings, "alexa_skill_ids", None) or (settings.alexa_skill_id,)
+    # The SDK takes a single ID and raises AskSdkException for anything else. With
+    # several allowed IDs that single-value check would reject valid skills, so we
+    # leave it unset and rely on is_valid_skill_id, which compares the request
+    # against the whole allowlist.
+    builder.skill_id = skill_ids[0] if len(skill_ids) == 1 else None
     for handler in all_request_handlers():
         builder.add_request_handler(handler)
     builder.add_exception_handler(PianoExceptionHandler())
