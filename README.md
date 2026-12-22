@@ -210,7 +210,9 @@ state as the API and Alexa skill.
 | `/played` | Confirm and record the current piece |
 | `/skip` | Skip without recording a play |
 | `/add Title \| Composer` | Add a piece |
-| `/list [active\|archived\|all]` | List pieces and their IDs |
+| `/list [active\|archived\|all]` | List pieces with play counts and last played |
+| `/show ID` | Details for one piece, with Archive/Delete buttons |
+| `/edit ID field value` | Change a title, composer, or notes |
 | `/archive ID`, `/restore ID` | Change rotation membership |
 | `/delete ID` | Permanently delete after confirmation |
 | `/history [n]`, `/stats` | Review progress |

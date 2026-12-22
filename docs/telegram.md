@@ -86,7 +86,9 @@ For development, run it in the foreground:
 | `/played` | Ask for confirmation, then record the current piece as played |
 | `/skip` | Skip the current piece without recording a play |
 | `/add Title \| Composer` | Add a piece; the composer is optional |
-| `/list [active\|archived\|all]` | List pieces with their numeric IDs |
+| `/list [active\|archived\|all]` | List pieces with play counts and when each was last played |
+| `/show ID` | Full details for one piece, with Archive/Restore and Delete buttons |
+| `/edit ID field value` | Change a piece's title, composer, or notes |
 | `/archive ID` | Stop recommending a piece but keep its history |
 | `/restore ID` | Return an archived piece to the rotation |
 | `/delete ID` | Permanently delete a piece after a confirmation |
@@ -102,6 +104,54 @@ Examples:
 /archive 4
 /restore 4
 ```
+
+## Browsing the repertoire
+
+`/list` shows one compact line per piece with its play count and last play:
+
+```text
+Active pieces (4):
+[1] Für Elise — Ludwig van Beethoven · 1 play, last 2026-12-22 15:01 UTC
+[2] Prelude in C Major, BWV 846 · never played
+[3] Clair de Lune — Claude Debussy · never played · archived
+
+/show ID for details · /edit ID field value · /delete ID to remove
+```
+
+`/show ID` expands one piece and adds action buttons:
+
+```text
+[1] Für Elise
+Composer: Ludwig van Beethoven
+Notes: Pedal changes at bar 9
+Status: active
+Added: 2026-12-22
+Plays: 1 play, last 2026-12-22 15:01 UTC
+This cycle 1: played (2026-12-22 15:01 UTC)
+
+Recent plays:
+  2026-12-22 15:01 UTC
+```
+
+The buttons are **Archive** (or **Restore** for an archived piece) and
+**Delete**. Delete still asks for a second confirmation.
+
+## Editing a piece
+
+`/edit ID field value` changes one field at a time. Fields are `title`,
+`composer`, and `notes`; the value runs to the end of the message, so it may
+contain spaces.
+
+```text
+/edit 3 title Clair de Lune (Suite bergamasque)
+/edit 3 composer Claude Debussy
+/edit 3 notes slow practice, bars 12-20
+/edit 3 composer -        # '-' clears an optional field
+```
+
+`/edit ID` on its own shows the current values and the usage line. A title
+cannot be cleared. Play counts and last-played times are derived from the play
+history, so they are not editable: they only change by recording a play.
 
 ## Play confirmation
 

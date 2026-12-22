@@ -31,6 +31,30 @@ def test_song_creation_and_modification(session, clock, repertoire):
     assert updated.notes == "Pedal carefully."
 
 
+def test_cycle_status_reports_pending_and_played(repertoire, recommendations):
+    song = repertoire.create_song(title="A")
+    repertoire.create_song(title="B")
+
+    before = repertoire.cycle_status(song.id)
+    assert before.cycle_number is None
+    assert before.in_cycle is False
+    assert before.is_pending is False
+
+    recommendations.get_or_recommend()
+    pending = repertoire.cycle_status(song.id)
+    assert pending.cycle_number == 1
+    assert pending.in_cycle is True
+    assert pending.is_pending is True
+    assert pending.played_at is None
+
+    recommendations.complete_current()
+    played = repertoire.cycle_status(song.id)
+    assert played.cycle_number == 1
+    assert played.in_cycle is True
+    assert played.is_pending is False
+    assert played.played_at is not None
+
+
 def test_blank_title_is_rejected(repertoire):
     try:
         repertoire.create_song(title="   ")

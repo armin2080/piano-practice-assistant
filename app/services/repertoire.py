@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -28,6 +30,24 @@ class _UnsetType:
 
 
 UNSET = _UnsetType()
+
+
+@dataclass(slots=True)
+class SongCycleStatus:
+    """Where a piece stands in the open rotation cycle.
+
+    ``cycle_number`` is ``None`` when no cycle has been started yet. A song can
+    be absent from the open cycle (``in_cycle`` false) when it was added before
+    the cycle existed or was archived out of it.
+    """
+
+    cycle_number: int | None
+    in_cycle: bool
+    played_at: datetime | None
+
+    @property
+    def is_pending(self) -> bool:
+        return self.in_cycle and self.played_at is None
 
 
 def _clean_title(value: str | None) -> str:
@@ -73,6 +93,21 @@ class RepertoireService:
         if status not in {"all", "active", "archived"}:
             raise SongValidationError("status must be one of: all, active, archived")
         return self.songs.list(status=status)
+
+    def cycle_status(self, song_id: int) -> SongCycleStatus:
+        """Report whether a piece is played or pending in the open cycle."""
+
+        cycle = self.rotations.get_open_cycle()
+        if cycle is None:
+            return SongCycleStatus(cycle_number=None, in_cycle=False, played_at=None)
+        entry = self.rotations.get_entry(cycle.id, song_id)
+        if entry is None:
+            return SongCycleStatus(cycle_number=cycle.number, in_cycle=False, played_at=None)
+        return SongCycleStatus(
+            cycle_number=cycle.number,
+            in_cycle=True,
+            played_at=entry.played_at,
+        )
 
     # -- commands ----------------------------------------------------------
     def create_song(

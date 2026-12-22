@@ -324,6 +324,162 @@ def test_list_filters_archive_and_restore(bot, database):
         assert RepertoireService(session).get_song(2).is_archived is False
 
 
+def test_list_shows_play_counts_and_last_played(bot, clock):
+    bot, client = bot
+    bot.handle_update(message("/add Für Elise | Beethoven"))
+    bot.handle_update(message("/add Clair de Lune | Debussy"))
+    bot.handle_update(message("/next"))
+    bot.handle_update(message("/played"))
+    bot.handle_update(callback("played:1"))
+
+    bot.handle_update(message("/list"))
+    text = last_text(client)
+    assert "[1] Für Elise — Beethoven · 1 play, last 2026-01-01 12:00 UTC" in text
+    assert "[2] Clair de Lune — Debussy · never played" in text
+    assert "/show ID for details" in text
+
+
+def test_list_all_counts_active_and_archived(bot):
+    bot, client = bot
+    bot.handle_update(message("/add A"))
+    bot.handle_update(message("/add B"))
+    bot.handle_update(message("/archive 2"))
+
+    bot.handle_update(message("/list all"))
+    text = last_text(client)
+    assert "All pieces (2): 1 active, 1 archived" in text
+    assert "[2] B · never played · archived" in text
+
+
+def test_show_reports_details_cycle_status_and_buttons(bot, clock):
+    bot, client = bot
+    bot.handle_update(message("/add Clair de Lune | Claude Debussy"))
+    bot.handle_update(message("/add Arabesque | Claude Debussy"))
+    bot.handle_update(message("/next"))
+
+    bot.handle_update(message("/show 1"))
+    reply = client.messages[-1]
+    text = reply["text"]
+    assert "[1] Clair de Lune" in text
+    assert "Composer: Claude Debussy" in text
+    assert "Status: active" in text
+    assert "Plays: never played" in text
+    assert "This cycle 1: pending" in text
+    buttons = reply["reply_markup"]["inline_keyboard"][0]
+    assert buttons[0]["callback_data"] == "archive:1"
+    assert buttons[1]["callback_data"] == "delete:1"
+
+    clock.advance(seconds=600)
+    bot.handle_update(message("/played"))
+    bot.handle_update(callback("played:1", update_id=3))
+
+    bot.handle_update(message("/show 1"))
+    text = last_text(client)
+    assert "Plays: 1 play, last 2026-01-01 12:10 UTC" in text
+    assert "This cycle 1: played (2026-01-01 12:10 UTC)" in text
+    assert "Recent plays:" in text
+
+
+def test_show_keeps_notes_and_reports_archived(bot):
+    bot, client = bot
+    bot.handle_update(message("/add A | B"))
+    bot.handle_update(message("/add C"))
+    bot.handle_update(message("/next"))
+    bot.handle_update(message("/edit 1 notes slow practice"))
+    bot.handle_update(message("/archive 1"))
+
+    bot.handle_update(message("/show 1"))
+    reply = client.messages[-1]
+    assert "Notes: slow practice" in reply["text"]
+    assert "Status: archived" in reply["text"]
+    assert "This cycle 1: not in this rotation" in reply["text"]
+    assert reply["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == "restore:1"
+
+
+def test_show_usage_and_unknown_song(bot):
+    bot, client = bot
+    bot.handle_update(message("/show"))
+    assert "Usage: /show ID" in last_text(client)
+
+    bot.handle_update(message("/show 99"))
+    assert "couldn't find a piece with ID 99" in last_text(client)
+
+
+def test_edit_updates_and_clears_fields(bot, database):
+    bot, client = bot
+    bot.handle_update(message("/add Old Title | Someone"))
+
+    bot.handle_update(message("/edit 1 title Clair de Lune"))
+    assert "Updated [1] Clair de Lune" in last_text(client)
+
+    bot.handle_update(message("/edit 1 composer Claude Debussy"))
+    assert "Composer: Claude Debussy" in last_text(client)
+
+    bot.handle_update(message("/edit 1 notes practice bars 12-20"))
+    assert "Notes: practice bars 12-20" in last_text(client)
+
+    bot.handle_update(message("/edit 1 composer -"))
+    assert "Composer: —" in last_text(client)
+
+    with database.session_scope() as session:
+        song = RepertoireService(session).get_song(1)
+        assert song.title == "Clair de Lune"
+        assert song.composer is None
+        assert song.notes == "practice bars 12-20"
+
+
+def test_edit_usage_and_validation(bot):
+    bot, client = bot
+    bot.handle_update(message("/add A"))
+
+    bot.handle_update(message("/edit"))
+    assert "Usage: /edit ID" in last_text(client)
+
+    bot.handle_update(message("/edit 1"))
+    assert "Editing [1] A" in last_text(client)
+
+    bot.handle_update(message("/edit nope title X"))
+    assert "Usage: /edit ID" in last_text(client)
+
+    bot.handle_update(message("/edit 99 title X"))
+    assert "couldn't find a piece with ID 99" in last_text(client)
+
+    bot.handle_update(message("/edit 1 colour blue"))
+    assert "Unknown field 'colour'" in last_text(client)
+
+    bot.handle_update(message("/edit 1 title -"))
+    assert "title can't be empty" in last_text(client)
+
+    bot.handle_update(message("/edit 1 title " + "x" * 501))
+    assert "Couldn't update that piece" in last_text(client)
+
+
+def test_show_buttons_archive_and_restore(bot, database):
+    bot, client = bot
+    bot.handle_update(message("/add A"))
+
+    bot.handle_update(callback("archive:1"))
+    assert "Archived A" in client.edits[-1]["text"]
+    with database.session_scope() as session:
+        assert RepertoireService(session).get_song(1).is_archived is True
+
+    bot.handle_update(message("/show 1"))
+    buttons = client.messages[-1]["reply_markup"]["inline_keyboard"][0]
+    assert buttons[0]["callback_data"] == "restore:1"
+
+    bot.handle_update(callback("restore:1", update_id=3))
+    assert "Restored A" in client.edits[-1]["text"]
+    with database.session_scope() as session:
+        assert RepertoireService(session).get_song(1).is_archived is False
+
+
+def test_toggle_callback_with_missing_song(bot):
+    bot, client = bot
+    bot.handle_update(callback("archive:7"))
+    assert client.callback_answers[-1]["text"] == "Not found."
+    assert "couldn't find a piece with ID 7" in client.edits[-1]["text"]
+
+
 def test_archive_and_restore_errors(bot):
     bot, client = bot
 

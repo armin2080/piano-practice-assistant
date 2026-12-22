@@ -45,7 +45,9 @@ Commands:
 /played - record the current piece (asks for confirmation)
 /skip - skip this piece without recording a play
 /add Title | Composer - add a piece (composer optional)
-/list [active|archived|all] - list pieces with their IDs
+/list [active|archived|all] - pieces with play counts and last played
+/show ID - full details for one piece
+/edit ID field value - change title, composer or notes
 /archive ID - stop recommending a piece, keeping its history
 /restore ID - bring an archived piece back
 /delete ID - permanently delete a piece (asks for confirmation)
@@ -69,6 +71,49 @@ def _describe(song: Any) -> str:
     if getattr(song, "composer", None):
         return f"{song.title} by {song.composer}"
     return song.title
+
+
+_STAMP_WITH_TIME = "%Y-%m-%d %H:%M UTC"
+_STAMP_DATE_ONLY = "%Y-%m-%d"
+_CLEAR_VALUES = {"", "-", "—", "–"}
+
+_EDIT_USAGE = (
+    "Usage: /edit ID field value\n"
+    "Fields: title, composer, notes\n"
+    "Examples:\n"
+    "  /edit 3 title Clair de Lune\n"
+    "  /edit 3 composer Claude Debussy\n"
+    "  /edit 3 notes practice bars 12-20\n"
+    "  /edit 3 composer -   (clears the composer)"
+)
+
+
+def _stamp(value: Any, *, with_time: bool = True) -> str:
+    pattern = _STAMP_WITH_TIME if with_time else _STAMP_DATE_ONLY
+    return value.strftime(pattern)
+
+
+def _plays_label(song: Any) -> str:
+    """Summarise how often and how recently a piece was played."""
+
+    plays = int(getattr(song, "total_plays", 0) or 0)
+    if plays == 0:
+        return "never played"
+    label = f"{plays} play" + ("" if plays == 1 else "s")
+    last_played = getattr(song, "last_played_at", None)
+    if last_played is not None:
+        label += f", last {_stamp(last_played)}"
+    return label
+
+
+def _cycle_label(status: Any) -> str:
+    if status.cycle_number is None:
+        return "This cycle: not started yet"
+    if not status.in_cycle:
+        return f"This cycle {status.cycle_number}: not in this rotation"
+    if status.played_at is not None:
+        return f"This cycle {status.cycle_number}: played ({_stamp(status.played_at)})"
+    return f"This cycle {status.cycle_number}: pending"
 
 
 def _fit(text: str, limit: int = TELEGRAM_MESSAGE_LIMIT) -> str:
@@ -105,6 +150,9 @@ class TelegramBot:
             "skip": self._cmd_skip,
             "add": self._cmd_add,
             "list": self._cmd_list,
+            "show": self._cmd_show,
+            "info": self._cmd_show,
+            "edit": self._cmd_edit,
             "archive": self._cmd_archive,
             "restore": self._cmd_restore,
             "delete": self._cmd_delete,
@@ -201,6 +249,8 @@ class TelegramBot:
             self._confirm_played(callback_id, chat_id, message_id, value)
         elif action == "delete":
             self._confirm_delete(callback_id, chat_id, message_id, value)
+        elif action in {"archive", "restore"}:
+            self._confirm_toggle(callback_id, chat_id, message_id, value, action=action)
         else:
             self.client.answer_callback_query(
                 callback_id, text="This action is no longer supported."
@@ -261,6 +311,52 @@ class TelegramBot:
                 deleted = True
 
         self.client.answer_callback_query(callback_id, text="Deleted." if deleted else "Not found.")
+        self._replace_message(chat_id, message_id, text)
+
+    def _confirm_toggle(
+        self,
+        callback_id: str,
+        chat_id: int,
+        message_id: int | None,
+        value: str,
+        *,
+        action: str,
+    ) -> None:
+        song_id = self._parse_id(value)
+        if song_id is None:
+            self.client.answer_callback_query(callback_id, text="Invalid action.")
+            self._replace_message(
+                chat_id, message_id, "That action is invalid. Use /list and try again."
+            )
+            return
+
+        with self.database.session_scope() as session:
+            repertoire = RepertoireService(session, now_fn=self.now)
+            try:
+                if action == "archive":
+                    song = repertoire.archive_song(song_id)
+                else:
+                    song = repertoire.restore_song(song_id)
+            except SongNotFoundError:
+                text = f"I couldn't find a piece with ID {song_id}. It may be deleted."
+                changed = False
+            else:
+                if action == "archive":
+                    text = (
+                        f"Archived {_describe(song)}. Play history is kept; "
+                        f"/restore {song.id} brings it back."
+                    )
+                else:
+                    text = f"Restored {_describe(song)}. It can be recommended again."
+                changed = True
+
+        if not changed:
+            answer = "Not found."
+        elif action == "archive":
+            answer = "Archived."
+        else:
+            answer = "Restored."
+        self.client.answer_callback_query(callback_id, text=answer)
         self._replace_message(chat_id, message_id, text)
 
     def _replace_message(self, chat_id: int, message_id: int | None, text: str) -> None:
@@ -369,22 +465,126 @@ class TelegramBot:
     def _cmd_list(self, chat_id: int, args: str) -> BotReply:
         status = args.strip().lower() or "active"
         if status not in {"active", "archived", "all"}:
-            return BotReply("Usage: /list [active|archived|all]")
+            return BotReply(
+                "Usage: /list [active|archived|all]\n"
+                "Use /list all to see active and archived pieces together."
+            )
 
         with self.database.session_scope() as session:
-            songs = RepertoireService(session).list_songs(status=status)
+            songs = RepertoireService(session, now_fn=self.now).list_songs(status=status)
             if not songs:
                 if status == "all":
                     return BotReply("No pieces yet. Add one with /add Title | Composer.")
                 return BotReply(f"No {status} pieces.")
-            lines = [f"{status.title()} pieces ({len(songs)}):"]
+            if status == "all":
+                active = sum(1 for song in songs if not song.is_archived)
+                lines = [
+                    f"All pieces ({len(songs)}): {active} active, {len(songs) - active} archived"
+                ]
+            else:
+                lines = [f"{status.title()} pieces ({len(songs)}):"]
             for song in songs:
-                composer = f" — {song.composer}" if song.composer else ""
-                archived = " [archived]" if song.is_archived else ""
-                lines.append(
-                    f"[{song.id}] {song.title}{composer} — {song.total_plays} play(s){archived}"
-                )
+                line = f"[{song.id}] {song.title}"
+                if song.composer:
+                    line += f" — {song.composer}"
+                line += f" · {_plays_label(song)}"
+                if song.is_archived:
+                    line += " · archived"
+                lines.append(line)
+            lines.append("")
+            lines.append("/show ID for details · /edit ID field value · /delete ID to remove")
         return BotReply("\n".join(lines))
+
+    def _cmd_show(self, chat_id: int, args: str) -> BotReply:
+        song_id = self._parse_id(args)
+        if song_id is None:
+            return BotReply("Usage: /show ID\nUse /list to see the IDs.")
+
+        with self.database.session_scope() as session:
+            repertoire = RepertoireService(session, now_fn=self.now)
+            try:
+                song = repertoire.get_song(song_id)
+            except SongNotFoundError:
+                return BotReply(f"I couldn't find a piece with ID {song_id}.")
+
+            cycle = repertoire.cycle_status(song_id)
+            recent = HistoryService(session).list(song_id=song_id, limit=5)
+
+            lines = [f"[{song.id}] {song.title}"]
+            lines.append(f"Composer: {song.composer or '—'}")
+            if song.notes:
+                lines.append(f"Notes: {song.notes}")
+            lines.append(f"Status: {'archived' if song.is_archived else 'active'}")
+            lines.append(f"Added: {_stamp(song.added_at, with_time=False)}")
+            lines.append(f"Plays: {_plays_label(song)}")
+            lines.append(_cycle_label(cycle))
+            if recent:
+                lines.append("")
+                lines.append("Recent plays:")
+                for record in recent:
+                    lines.append(f"  {_stamp(record.played_at)}")
+
+            toggle = (
+                {"text": "Restore", "callback_data": f"restore:{song.id}"}
+                if song.is_archived
+                else {"text": "Archive", "callback_data": f"archive:{song.id}"}
+            )
+            keyboard = {
+                "inline_keyboard": [
+                    [toggle, {"text": "Delete", "callback_data": f"delete:{song.id}"}]
+                ]
+            }
+        return BotReply("\n".join(lines), keyboard)
+
+    def _cmd_edit(self, chat_id: int, args: str) -> BotReply:
+        parts = args.strip().split(None, 2)
+        if not parts:
+            return BotReply(_EDIT_USAGE)
+        song_id = self._parse_id(parts[0])
+        if song_id is None:
+            return BotReply(_EDIT_USAGE)
+
+        with self.database.session_scope() as session:
+            repertoire = RepertoireService(session, now_fn=self.now)
+            try:
+                song = repertoire.get_song(song_id)
+            except SongNotFoundError:
+                return BotReply(f"I couldn't find a piece with ID {song_id}.")
+
+            if len(parts) == 1:
+                return BotReply(
+                    f"Editing [{song.id}] {song.title}\n"
+                    f"Composer: {song.composer or '—'}\n"
+                    f"Notes: {song.notes or '—'}\n\n" + _EDIT_USAGE
+                )
+
+            field = parts[1].lower()
+            value = parts[2].strip() if len(parts) > 2 else ""
+            if field in {"name", "title"}:
+                field = "title"
+            elif field in {"composer", "notes"}:
+                pass
+            else:
+                return BotReply(f"Unknown field '{parts[1]}'.\n\n" + _EDIT_USAGE)
+
+            if field == "title":
+                if value in _CLEAR_VALUES:
+                    return BotReply("A title can't be empty.\n\n" + _EDIT_USAGE)
+                changes: dict[str, str | None] = {"title": value}
+            else:
+                changes = {field: None if value in _CLEAR_VALUES else value}
+
+            try:
+                updated = repertoire.update_song(song_id, **changes)
+            except SongValidationError as exc:
+                return BotReply(f"Couldn't update that piece: {exc}")
+
+            text = (
+                f"Updated [{updated.id}] {updated.title}\n"
+                f"Composer: {updated.composer or '—'}\n"
+                f"Notes: {updated.notes or '—'}"
+            )
+        return BotReply(text)
 
     def _cmd_archive(self, chat_id: int, args: str) -> BotReply:
         song_id = self._parse_id(args)
