@@ -16,26 +16,23 @@
           "samples": []
         },
         {
-          "name": "AMAZON.NavigateHomeIntent",
-          "samples": []
-        },
-        {
-          "name": "AMAZON.FallbackIntent",
-          "samples": []
-        },
-        {
           "name": "GetRecommendationIntent",
           "slots": [],
           "samples": [
-            "what should I practice",
             "what should I practise",
+            "what should I practice",
+            "recommend a song",
             "what should I play",
+            "give me something to play",
+            "what is next",
+            "choose a song for me",
+            "suggest something to practise",
+            "suggest something to practice",
             "what should I practice next",
             "what piece should I practice",
             "what piece should I play",
             "give me a recommendation",
             "recommend a piece",
-            "what is next",
             "what's next"
           ]
         },
@@ -44,13 +41,21 @@
           "slots": [],
           "samples": [
             "I played it",
+            "I finished the song",
+            "I have played this song",
+            "mark it as played",
+            "I'm done",
+            "I finished practising",
+            "I finished practicing",
+            "I've practised this",
+            "I've practiced this",
+            "done with this song",
             "I've played it",
             "I finished it",
             "I practiced it",
             "I practised it",
             "done",
             "finished",
-            "mark it as played",
             "record that I played it",
             "record it"
           ]
@@ -59,15 +64,28 @@
           "name": "SkipSongIntent",
           "slots": [],
           "samples": [
-            "skip",
             "skip this song",
-            "skip this piece",
-            "skip it",
+            "give me another song",
+            "something else",
+            "I don't want to play this",
             "next song",
+            "choose another song",
+            "recommend something else",
+            "skip it",
+            "skip",
+            "skip this piece",
             "next piece",
             "give me another one",
             "not this one"
           ]
+        },
+        {
+          "name": "AMAZON.NavigateHomeIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
         }
       ],
       "types": []
