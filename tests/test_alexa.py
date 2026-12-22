@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings
@@ -56,7 +59,7 @@ def test_get_recommendation_and_complete_song(client, api_headers):
     assert "Clair de Lune" in speech_text(launch.json())
 
     recommendation = _post(client, "GetRecommendationIntent")
-    assert "still suggest" in speech_text(recommendation.json()).lower()
+    assert "your piece is still" in speech_text(recommendation.json()).lower()
 
     completed = _post(client, "CompleteSongIntent")
     payload = completed.json()
@@ -76,7 +79,7 @@ def test_skip_song(client, api_headers):
     assert "A" in speech_text(client.post("/alexa", json=alexa_event("LaunchRequest")).json())
     skipped = _post(client, "SkipSongIntent", session_new=False)
     payload = skipped.json()
-    assert "No problem" in speech_text(payload)
+    assert "Skipped A" in speech_text(payload)
     assert "B" in speech_text(payload)
     assert client.get("/api/v1/history", headers=api_headers).json()["total"] == 0
 
@@ -107,7 +110,7 @@ def test_help_fallback_stop_cancel_and_navigate_home(client, api_headers):
     client.post("/alexa", json=alexa_event("LaunchRequest"))
 
     help_payload = _post(client, "AMAZON.HelpIntent", session_new=False).json()
-    assert "ask what to practise" in speech_text(help_payload).lower()
+    assert "say okay" in speech_text(help_payload).lower()
     assert help_payload["response"]["shouldEndSession"] is False
 
     fallback = _post(client, "AMAZON.FallbackIntent", session_new=False).json()
@@ -187,3 +190,52 @@ def test_unknown_intent_gets_graceful_error(client):
     response = _post(client, "UnknownCustomIntent")
     assert response.status_code == 200
     assert "trouble" in speech_text(response.json()).lower()
+
+
+MODEL_PATH = Path(__file__).resolve().parents[1] / "deploy" / "alexa-interaction-model.json"
+
+
+def _model_samples() -> dict[str, list[str]]:
+    model = json.loads(MODEL_PATH.read_text())
+    language_model = model["interactionModel"]["languageModel"]
+    return {
+        intent["name"]: [
+            sample["text"] if isinstance(sample, dict) else sample
+            for sample in intent.get("samples", [])
+        ]
+        for intent in language_model["intents"]
+    }
+
+
+def test_interaction_model_declares_the_required_intents():
+    language_model = json.loads(MODEL_PATH.read_text())["interactionModel"]["languageModel"]
+    assert language_model["invocationName"] == "piano practice"
+
+    samples = _model_samples()
+    custom = {name for name in samples if not name.startswith("AMAZON.")}
+    assert custom == {
+        "GetRecommendationIntent",
+        "CompleteSongIntent",
+        "SkipSongIntent",
+    }
+    for name in samples:
+        if name.startswith("AMAZON."):
+            assert samples[name] == [], f"{name} must not declare samples"
+
+
+def test_interaction_model_accepts_one_word_affirmations_and_skips():
+    samples = _model_samples()
+    for phrase in ("okay", "ok", "done", "yes", "finished", "I played it"):
+        assert phrase in samples["CompleteSongIntent"]
+    for phrase in ("skip", "skip this song", "not this one"):
+        assert phrase in samples["SkipSongIntent"]
+
+
+def test_interaction_model_has_no_utterance_conflicts():
+    samples = _model_samples()
+    seen: dict[str, str] = {}
+    for name, phrases in samples.items():
+        for phrase in phrases:
+            key = phrase.casefold()
+            assert key not in seen, f"'{phrase}' is in both {seen[key]} and {name}"
+            seen[key] = name

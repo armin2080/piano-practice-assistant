@@ -15,9 +15,10 @@ EMPTY_REPERTOIRE = (
     "Your repertoire is empty. Add a piece using the management page, then ask me again."
 )
 
-REPROMPT = "Say 'I played it' when you're done, or 'skip this song' for another piece."
+REPROMPT = "Say okay when you've played it, or skip for another piece."
 
 HELP_TEXT = (
-    "You can ask what to practise, say 'I played it' after you finish, "
-    "or say 'skip this song' for another piece. What would you like to do?"
+    "I'll name a piece from your repertoire. Say okay once you've played it "
+    "and I'll record the play and name the next one; say skip for a different "
+    "piece. What would you like to do?"
 )

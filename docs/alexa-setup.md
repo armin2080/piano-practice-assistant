@@ -169,26 +169,23 @@ so you can copy it from the repository instead of the guide.
           "samples": []
         },
         {
-          "name": "AMAZON.NavigateHomeIntent",
-          "samples": []
-        },
-        {
-          "name": "AMAZON.FallbackIntent",
-          "samples": []
-        },
-        {
           "name": "GetRecommendationIntent",
           "slots": [],
           "samples": [
-            "what should I practice",
             "what should I practise",
+            "what should I practice",
+            "recommend a song",
             "what should I play",
+            "give me something to play",
+            "what is next",
+            "choose a song for me",
+            "suggest something to practise",
+            "suggest something to practice",
             "what should I practice next",
             "what piece should I practice",
             "what piece should I play",
             "give me a recommendation",
             "recommend a piece",
-            "what is next",
             "what's next"
           ]
         },
@@ -197,30 +194,61 @@ so you can copy it from the repository instead of the guide.
           "slots": [],
           "samples": [
             "I played it",
+            "I finished the song",
+            "I have played this song",
+            "mark it as played",
+            "I'm done",
+            "I finished practising",
+            "I finished practicing",
+            "I've practised this",
+            "I've practiced this",
+            "done with this song",
             "I've played it",
             "I finished it",
             "I practiced it",
             "I practised it",
             "done",
             "finished",
-            "mark it as played",
             "record that I played it",
-            "record it"
+            "record it",
+            "okay",
+            "ok",
+            "yes",
+            "yeah",
+            "yep",
+            "sure",
+            "alright",
+            "got it",
+            "I did",
+            "did it"
           ]
         },
         {
           "name": "SkipSongIntent",
           "slots": [],
           "samples": [
-            "skip",
             "skip this song",
-            "skip this piece",
-            "skip it",
+            "give me another song",
+            "something else",
+            "I don't want to play this",
             "next song",
+            "choose another song",
+            "recommend something else",
+            "skip it",
+            "skip",
+            "skip this piece",
             "next piece",
             "give me another one",
             "not this one"
           ]
+        },
+        {
+          "name": "AMAZON.NavigateHomeIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
         }
       ],
       "types": []
@@ -251,17 +279,23 @@ Notes:
 
    Expected with a populated repertoire:
 
-   > Welcome back. Today I'd suggest playing Clair de Lune by Claude Debussy.
+   > Today's piece is Clair de Lune by Claude Debussy. Say okay when you've
+   > played it, or skip for another.
 
 4. Continue the conversation:
 
    | You say | Expected behavior |
    | --- | --- |
+   | “okay” / “done” / “I played it” | Records the play and names the next piece |
    | “what should I practice” | Repeats the current piece without recording it |
-   | “I played it” | Records the play and suggests the next piece |
    | “skip this song” | Moves to another pending piece; records nothing |
    | “help” | Explains the available commands |
    | “stop” / “cancel” / “go home” | Ends the session |
+
+   The intended loop is one word per piece: the skill names a piece, you say
+   “okay” once you have practised it, and it records that play and names the
+   next one. Nothing is written until you say “okay”, so an abandoned session
+   changes nothing.
 
 5. Confirm the play appears in `/manage` and in `GET /api/v1/history`.
 

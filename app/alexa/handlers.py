@@ -69,12 +69,15 @@ class LaunchRequestHandler(AbstractRequestHandler):
 
         description = describe_song(result.song)
         if result.already_current:
-            speech = f"Welcome back. You were working on {description}."
+            speech = f"Welcome back. Your piece is {description}."
         else:
-            prefix = "Welcome back. "
+            prefix = ""
             if result.cycle_completed:
-                prefix += "That completes your last rotation, so I've started a new one. "
-            speech = prefix + f"Today I'd suggest playing {description}."
+                prefix = "That completes your last rotation, so I've started a new one. "
+            speech = (
+                f"{prefix}Today's piece is {description}. "
+                "Say okay when you've played it, or skip for another."
+            )
         return _respond(handler_input, speech)
 
 
@@ -91,17 +94,17 @@ class GetRecommendationIntentHandler(AbstractRequestHandler):
         if result.cycle_completed:
             speech = (
                 "That completes your current rotation. Starting a new cycle. "
-                f"I'd suggest playing {description}."
+                f"Your piece is {description}."
             )
         elif result.already_current:
-            speech = f"I'd still suggest playing {description}."
+            speech = f"Your piece is still {description}."
         elif result.all_skipped_reset:
             speech = (
                 "You've skipped all the remaining pieces in this rotation. "
                 f"Let's try {description}."
             )
         else:
-            speech = f"I'd suggest playing {description}."
+            speech = f"Your piece is {description}."
         return _respond(handler_input, speech)
 
 
@@ -120,15 +123,17 @@ class CompleteSongIntentHandler(AbstractRequestHandler):
                 next_description = describe_song(next_result.song)
                 if next_result.cycle_completed:
                     speech = (
-                        f"Nice! I've recorded {played}. That completes the current rotation. "
-                        f"Starting a new cycle. Your next piece is {next_description}."
+                        f"I've recorded {played}. That completes the rotation, so I've "
+                        f"started a new one. Next up is {next_description}. "
+                        "Say okay when you've played it, or skip for another."
                     )
                 else:
-                    speech = f"Nice! I've recorded {played}. Your next piece is {next_description}."
+                    speech = (
+                        f"I've recorded {played}. Next up is {next_description}. "
+                        "Say okay when you've played it, or skip for another."
+                    )
                 return _respond(handler_input, speech)
-            speech = (
-                f"Nice! I've recorded {played}. There are no active pieces left in your repertoire."
-            )
+            speech = f"I've recorded {played}. That was the last piece in your repertoire."
             return _respond(handler_input, speech, reprompt=None, end_session=True)
 
         # Nothing was recorded. Explain briefly and offer a fresh suggestion.
@@ -143,7 +148,7 @@ class CompleteSongIntentHandler(AbstractRequestHandler):
             lead = "I don't have a current recommendation to record."
 
         if next_result.song is not None:
-            speech = f"{lead} How about {describe_song(next_result.song)}?"
+            speech = f"{lead} Your piece is {describe_song(next_result.song)}."
             return _respond(handler_input, speech)
         speech = f"{lead} {EMPTY_REPERTOIRE}"
         return _respond(handler_input, speech, reprompt=None, end_session=True)
@@ -160,8 +165,13 @@ class SkipSongIntentHandler(AbstractRequestHandler):
             return _empty_repertoire(handler_input)
 
         description = describe_song(recommendation.song)
+        skipped = (
+            describe_song(result.skipped_song)
+            if result.had_current and result.skipped_song is not None
+            else None
+        )
         if not result.had_current:
-            speech = f"I hadn't suggested anything yet. How about {description}?"
+            speech = f"I hadn't suggested anything yet. Your piece is {description}."
         elif result.same_song and recommendation.all_skipped_reset:
             if recommendation.pending_in_cycle <= 1:
                 speech = f"{description} is the only active piece available, so let's stay with it."
@@ -178,7 +188,8 @@ class SkipSongIntentHandler(AbstractRequestHandler):
                 f"Let's try {description} again."
             )
         else:
-            speech = f"No problem. How about {description}?"
+            lead = f"Skipped {skipped}." if skipped else "Skipped."
+            speech = f"{lead} Next up is {description}. Say okay when you've played it."
         return _respond(handler_input, speech)
 
 
