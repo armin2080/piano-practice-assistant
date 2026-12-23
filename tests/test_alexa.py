@@ -64,8 +64,10 @@ def test_get_recommendation_and_complete_song(client, api_headers):
     completed = _post(client, "CompleteSongIntent")
     payload = completed.json()
     assert "I've recorded Clair de Lune by Debussy" in speech_text(payload)
-    assert "Moonlight Sonata by Beethoven" in speech_text(payload)
-    assert payload["response"]["shouldEndSession"] is False
+    # Recording ends the conversation; the next piece is offered on the next launch.
+    assert "Moonlight Sonata" not in speech_text(payload)
+    assert payload["response"]["shouldEndSession"] is True
+    assert "reprompt" not in payload["response"]
 
     history = client.get("/api/v1/history", headers=api_headers).json()
     assert history["total"] == 1
@@ -110,7 +112,7 @@ def test_help_fallback_stop_cancel_and_navigate_home(client, api_headers):
     client.post("/alexa", json=alexa_event("LaunchRequest"))
 
     help_payload = _post(client, "AMAZON.HelpIntent", session_new=False).json()
-    assert "say okay" in speech_text(help_payload).lower()
+    assert "say done" in speech_text(help_payload).lower()
     assert help_payload["response"]["shouldEndSession"] is False
 
     fallback = _post(client, "AMAZON.FallbackIntent", session_new=False).json()
@@ -144,7 +146,11 @@ def test_state_survives_new_alexa_sessions(client, api_headers):
         json=alexa_event("IntentRequest", "CompleteSongIntent", session_new=True),
     ).json()
     assert "I've recorded A" in speech_text(completed)
-    assert "B" in speech_text(completed)
+    assert completed["response"]["shouldEndSession"] is True
+
+    # The next piece is offered when the skill is opened again.
+    again = client.post("/alexa", json=alexa_event("LaunchRequest", session_new=True)).json()
+    assert "B" in speech_text(again)
 
     # State is independent of Alexa's short-lived session.
     history = client.get("/api/v1/history", headers=api_headers).json()
@@ -218,9 +224,19 @@ def test_interaction_model_declares_the_required_intents():
         "CompleteSongIntent",
         "SkipSongIntent",
     }
-    for name in samples:
-        if name.startswith("AMAZON."):
-            assert samples[name] == [], f"{name} must not declare samples"
+    # Built-ins work from their own model; only StopIntent is extended, so that
+    # "forget it" and friends can abandon a waiting conversation.
+    for name, phrases in samples.items():
+        if name.startswith("AMAZON.") and name != "AMAZON.StopIntent":
+            assert phrases == [], f"{name} must not declare samples"
+    assert set(samples["AMAZON.StopIntent"]) == {
+        "forget it",
+        "forget about it",
+        "stop practising",
+        "stop practicing",
+        "end the session",
+        "that's all for now",
+    }
 
 
 def test_interaction_model_accepts_one_word_affirmations_and_skips():
@@ -239,3 +255,60 @@ def test_interaction_model_has_no_utterance_conflicts():
             key = phrase.casefold()
             assert key not in seen, f"'{phrase}' is in both {seen[key]} and {name}"
             seen[key] = name
+
+
+def test_launch_explains_the_two_answers(client, api_headers):
+    client.post("/api/v1/songs", headers=api_headers, json={"title": "A"})
+
+    payload = client.post("/alexa", json=alexa_event("LaunchRequest")).json()
+    speech = speech_text(payload).lower()
+    assert "say done" in speech
+    assert "skip" in speech
+    assert payload["response"]["shouldEndSession"] is False
+
+
+def test_recording_the_last_piece_of_a_cycle_ends_the_session(client, api_headers):
+    client.post("/api/v1/songs", headers=api_headers, json={"title": "Only"})
+    client.post("/alexa", json=alexa_event("LaunchRequest"))
+
+    payload = _post(client, "CompleteSongIntent").json()
+    assert "I've recorded Only" in speech_text(payload)
+    assert "completes this rotation" in speech_text(payload)
+    assert payload["response"]["shouldEndSession"] is True
+    assert "reprompt" not in payload["response"]
+
+
+def test_skip_keeps_the_session_open_and_never_records(client, api_headers):
+    for title in ("A", "B"):
+        client.post("/api/v1/songs", headers=api_headers, json={"title": title})
+    client.post("/alexa", json=alexa_event("LaunchRequest"))
+
+    payload = _post(client, "SkipSongIntent", session_new=False).json()
+    assert "Skipped A" in speech_text(payload)
+    assert "Next up is B" in speech_text(payload)
+    assert payload["response"]["shouldEndSession"] is False
+    assert client.get("/api/v1/history", headers=api_headers).json()["total"] == 0
+
+
+def test_endpoint_logs_the_intent_for_troubleshooting(client, api_headers, caplog):
+    client.post("/api/v1/songs", headers=api_headers, json={"title": "A"})
+    client.post("/alexa", json=alexa_event("LaunchRequest"))
+
+    with caplog.at_level("INFO", logger="app.api.alexa"):
+        _post(client, "CompleteSongIntent", session_new=False)
+
+    logged = "\n".join(record.getMessage() for record in caplog.records)
+    assert "intent=CompleteSongIntent" in logged
+    assert "locale=" in logged
+
+
+def test_exit_phrases_end_the_session_without_recording(client, api_headers):
+    client.post("/api/v1/songs", headers=api_headers, json={"title": "A"})
+    client.post("/alexa", json=alexa_event("LaunchRequest"))
+
+    for intent in ("AMAZON.StopIntent", "AMAZON.CancelIntent"):
+        payload = _post(client, intent, session_new=False).json()
+        assert payload["response"]["shouldEndSession"] is True
+        assert "reprompt" not in payload["response"]
+
+    assert client.get("/api/v1/history", headers=api_headers).json()["total"] == 0

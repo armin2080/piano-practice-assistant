@@ -13,7 +13,14 @@
         },
         {
           "name": "AMAZON.StopIntent",
-          "samples": []
+          "samples": [
+            "forget it",
+            "forget about it",
+            "stop practising",
+            "stop practicing",
+            "end the session",
+            "that's all for now"
+          ]
         },
         {
           "name": "GetRecommendationIntent",

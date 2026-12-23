@@ -74,10 +74,8 @@ class LaunchRequestHandler(AbstractRequestHandler):
             prefix = ""
             if result.cycle_completed:
                 prefix = "That completes your last rotation, so I've started a new one. "
-            speech = (
-                f"{prefix}Today's piece is {description}. "
-                "Say okay when you've played it, or skip for another."
-            )
+            speech = f"{prefix}Today's piece is {description}."
+        speech += " Say done when you've played it, or skip for another."
         return _respond(handler_input, speech)
 
 
@@ -118,22 +116,13 @@ class CompleteSongIntentHandler(AbstractRequestHandler):
 
         if result.recorded and result.played_song is not None:
             played = describe_song(result.played_song)
-            next_result = result.next
-            if next_result is not None and next_result.song is not None:
-                next_description = describe_song(next_result.song)
-                if next_result.cycle_completed:
-                    speech = (
-                        f"I've recorded {played}. That completes the rotation, so I've "
-                        f"started a new one. Next up is {next_description}. "
-                        "Say okay when you've played it, or skip for another."
-                    )
-                else:
-                    speech = (
-                        f"I've recorded {played}. Next up is {next_description}. "
-                        "Say okay when you've played it, or skip for another."
-                    )
-                return _respond(handler_input, speech)
-            speech = f"I've recorded {played}. That was the last piece in your repertoire."
+            if result.next is not None and result.next.cycle_completed:
+                speech = (
+                    f"I've recorded {played}. That completes this rotation, so a new "
+                    "one is ready for next time. Happy practising."
+                )
+            else:
+                speech = f"I've recorded {played}. Happy practising."
             return _respond(handler_input, speech, reprompt=None, end_session=True)
 
         # Nothing was recorded. Explain briefly and offer a fresh suggestion.
@@ -189,7 +178,9 @@ class SkipSongIntentHandler(AbstractRequestHandler):
             )
         else:
             lead = f"Skipped {skipped}." if skipped else "Skipped."
-            speech = f"{lead} Next up is {description}. Say okay when you've played it."
+            speech = (
+                f"{lead} Next up is {description}. Say done when you've played it, or skip again."
+            )
         return _respond(handler_input, speech)
 
 

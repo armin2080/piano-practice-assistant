@@ -58,6 +58,17 @@ async def alexa_endpoint(
             detail="Unexpected skill ID",
         )
 
+    request_obj = event.get("request") or {}
+    logger.info(
+        "Alexa request type=%s intent=%s locale=%s application=%s",
+        request_obj.get("type", "?"),
+        (request_obj.get("intent") or {}).get("name", "-"),
+        request_obj.get("locale", "-"),
+        ((event.get("context") or {}).get("system") or {})
+        .get("application", {})
+        .get("applicationId", "-"),
+    )
+
     skill = request.app.state.alexa_skill
     try:
         request_envelope = skill.serializer.deserialize(

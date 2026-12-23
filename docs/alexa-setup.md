@@ -166,7 +166,14 @@ so you can copy it from the repository instead of the guide.
         },
         {
           "name": "AMAZON.StopIntent",
-          "samples": []
+          "samples": [
+            "forget it",
+            "forget about it",
+            "stop practising",
+            "stop practicing",
+            "end the session",
+            "that's all for now"
+          ]
         },
         {
           "name": "GetRecommendationIntent",
@@ -263,6 +270,10 @@ Notes:
   `CompleteSongIntent`, and `SkipSongIntent`.
 - The built-in intents provide Help, Cancel, Stop, Navigate Home, and Fallback
   behavior.
+- `AMAZON.StopIntent` is extended with `forget it`, `forget about it`,
+  `stop practising`, `end the session`, and `that's all for now`, so a
+  conversation that is waiting for an answer can be abandoned. Delete those
+  samples only if the console reports a conflict with another built-in.
 - If Alexa reports an utterance conflict, remove the overlapping sample from
   `GetRecommendationIntent` (usually `what's next` versus `next song`).
 
@@ -279,22 +290,26 @@ Notes:
 
    Expected with a populated repertoire:
 
-   > Today's piece is Clair de Lune by Claude Debussy. Say okay when you've
+   > Today's piece is Clair de Lune by Claude Debussy. Say done when you've
    > played it, or skip for another.
 
 4. Continue the conversation:
 
    | You say | Expected behavior |
    | --- | --- |
-   | “okay” / “done” / “I played it” | Records the play and names the next piece |
+   | “done” / “okay” / “I played it” | Records the play, confirms it, and ends the session |
+   | “skip this song” | Moves to another pending piece, records nothing, and stays open |
    | “what should I practice” | Repeats the current piece without recording it |
-   | “skip this song” | Moves to another pending piece; records nothing |
+   | “stop” / “cancel” / “forget it” | Ends the session without recording anything |
    | “help” | Explains the available commands |
-   | “stop” / “cancel” / “go home” | Ends the session |
 
-   The intended loop is one word per piece: the skill names a piece, you say
-   “okay” once you have practised it, and it records that play and names the
-   next one. Nothing is written until you say “okay”, so an abandoned session
+   Two words do the work. “done” records the piece and closes the conversation;
+   open the skill again to get the next one. “skip” leaves the play unrecorded
+   and offers another piece in the same conversation, as many times as you
+   like. Anything else the model does not know falls back to a prompt that
+   repeats the three choices, and “stop” always works.
+
+   Nothing is written until one of those words arrives, so an abandoned session
    changes nothing.
 
 5. Confirm the play appears in `/manage` and in `GET /api/v1/history`.
@@ -353,6 +368,9 @@ container.
 | `403`/`503` with an HTML body instead of our JSON | Cloudflare challenged the request (Bot Fight Mode, WAF, or Under Attack Mode). Bypass `/alexa`; Alexa cannot solve a challenge. `error code: 1010` in a `text/plain` body is Browser Integrity Check, which only matches known-bot user agents — it is worth fixing, but it is not the cause of a skill that has never once reached the endpoint. |
 | Cloudflare shows the request but the app logs nothing | The tunnel route points at the wrong port or the app is stopped. |
 | Works in the simulator but not on a device | The device is signed into a different Amazon account, or the skill is not enabled in development for that account. |
+| “okay” replies *“Sorry, I didn't understand”* | The deployed model has no `okay`/`ok`/`yes` sample. Add them and run **Build Model**; `journalctl -u piano` shows which intent arrived (the endpoint logs `intent=`). |
+| “done” moves to the next piece instead of recording | The deployed model routes `done` to `SkipSongIntent`, i.e. the console model is not the one in this repository. Compare the JSON Editor with `deploy/alexa-interaction-model.json` and rebuild. |
+| A change was made but behaviour is unchanged | You edited a different skill tab (two skills can share a name), or saved without **Build Model**. |
 | Certificate verification fails only on the server | The server cannot reach `s3.amazonaws.com`, or its clock is badly skewed. |
 
 After changing the endpoint, allow a short propagation delay and retest. Rebuild
